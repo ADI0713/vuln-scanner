@@ -1,0 +1,18 @@
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Generated scan reports
+reports/
+
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
