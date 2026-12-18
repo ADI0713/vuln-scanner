@@ -3,6 +3,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import threading
 import webbrowser
@@ -22,10 +23,13 @@ def ensure_demo_server(port: int = 8001) -> str:
     global _DEMO_SERVER
     with _DEMO_LOCK:
         if _DEMO_SERVER is None:
-            _DEMO_SERVER = ThreadingHTTPServer(("127.0.0.1", port), VulnerableDemoHandler)
+            try:
+                _DEMO_SERVER = ThreadingHTTPServer(("127.0.0.1", port), VulnerableDemoHandler)
+            except OSError:
+                _DEMO_SERVER = ThreadingHTTPServer(("127.0.0.1", 0), VulnerableDemoHandler)
             t = threading.Thread(target=_DEMO_SERVER.serve_forever, daemon=True)
             t.start()
-    return f"http://127.0.0.1:{port}"
+    return f"http://127.0.0.1:{_DEMO_SERVER.server_address[1]}"
 
 
 DASHBOARD_HTML = """<!DOCTYPE html>
@@ -341,6 +345,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif self.path == "/health":
+            self._send_json(200, {"status": "ok"})
         else:
             self._send_json(404, {"error": "Not found"})
 
@@ -377,13 +383,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return
 
 
-def launch_web_ui(port: int = 8088, open_browser: bool = True) -> None:
-    """Start the local Web Dashboard HTTP server."""
-    server = ThreadingHTTPServer(("127.0.0.1", port), DashboardHandler)
-    url = f"http://127.0.0.1:{port}"
+def launch_web_ui(port: int = 8088, open_browser: bool = True, host: str = "127.0.0.1") -> None:
+    """Start the Web Dashboard HTTP server."""
+    server = ThreadingHTTPServer((host, port), DashboardHandler)
+    url = f"http://{host}:{port}"
     print(f"VulnCheck Web Dashboard running at {url}")
     print("Press Ctrl+C to stop.")
-    if open_browser:
+    if open_browser and host != "0.0.0.0":
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
@@ -395,8 +401,15 @@ def launch_web_ui(port: int = 8088, open_browser: bool = True) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="VulnCheck Local Web Dashboard")
-    parser.add_argument("--port", type=int, default=8088, help="Port for the dashboard (default: 8088)")
+    env_port = os.environ.get("PORT")
+    default_port = int(env_port) if env_port else 8088
+    default_host = os.environ.get("HOST", "0.0.0.0" if env_port else "127.0.0.1")
+
+    parser = argparse.ArgumentParser(description="VulnCheck Web Dashboard")
+    parser.add_argument("--host", default=default_host, help="Host interface to bind")
+    parser.add_argument("--port", type=int, default=default_port, help="Port for the dashboard")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
     args = parser.parse_args()
-    launch_web_ui(port=args.port, open_browser=not args.no_browser)
+
+    should_open = (not args.no_browser) and (env_port is None) and (args.host != "0.0.0.0")
+    launch_web_ui(port=args.port, open_browser=should_open, host=args.host)
